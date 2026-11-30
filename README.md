@@ -3,6 +3,7 @@
 A small app for keeping track of things you want to buy (ほしいもの) and things you want to do (やりたいこと).
 
 - Add, edit and delete items with a name, price, URL and note
+- Paste a URL to fill in the product name and price automatically (from JSON-LD / OGP / microdata, via public CORS proxies)
 - Filter by すべて / ほしい / やりたい
 - Shows the total price of everything you haven't done yet
 - Check an item off to move it to 「叶えた」

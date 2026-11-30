@@ -218,7 +218,22 @@
   .input::placeholder { color: var(--faint); }
   .input.big { font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
   textarea.input { resize: none; min-height: 44px; }
-  .row { display: grid; grid-template-columns: 1fr 1.6fr; gap: 16px; }
+  .url-wrap { position: relative; }
+  .url-wrap .input { padding-right: 36px; font-size: 15px; }
+  .fetch-btn {
+    position: absolute; right: 0; top: 4px;
+    width: 32px; height: 32px; border-radius: 50%;
+    display: grid; place-items: center; color: var(--muted);
+  }
+  .fetch-btn:hover { color: var(--text); background: var(--line); }
+  .fetch-btn svg { width: 16px; height: 16px; }
+  .fetch-btn.spin svg { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .fetch-status { font-size: 12px; color: var(--muted); min-height: 18px; margin: 4px 0 6px; }
+  .fetch-status.ok { color: var(--do); }
+  .fetch-status.ng { color: var(--want); }
+  .input.filled { animation: flash 1s var(--ease); }
+  @keyframes flash { 0% { background: color-mix(in srgb, var(--do) 14%, transparent); } }
   .yen-input { position: relative; }
   .yen-input .input { padding-left: 16px; }
   .yen-input::before { content: "¥"; position: absolute; left: 0; top: 8px; font-size: 16px; color: var(--muted); }
@@ -277,20 +292,24 @@
       <button type="button" data-kind="want" aria-pressed="true">ほしい</button>
       <button type="button" data-kind="do" aria-pressed="false">やりたい</button>
     </div>
+    <div class="field">
+      <label class="field-label" for="urlInput">URL</label>
+      <div class="url-wrap">
+        <input class="input" id="urlInput" name="url" inputmode="url" placeholder="貼り付けると商品名と価格を自動入力">
+        <button type="button" class="fetch-btn" id="fetchBtn" aria-label="URLから取り込む" title="URLから取り込む" hidden>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>
+        </button>
+      </div>
+      <div class="fetch-status" id="fetchStatus" aria-live="polite"></div>
+    </div>
     <label class="field">
       <span class="field-label">名前</span>
       <input class="input big" name="title" placeholder="なにがほしい？" required>
     </label>
-    <div class="row">
-      <label class="field">
-        <span class="field-label">価格</span>
-        <span class="yen-input" style="display:block"><input class="input" name="price" inputmode="numeric" placeholder="0"></span>
-      </label>
-      <label class="field">
-        <span class="field-label">URL</span>
-        <input class="input" name="url" type="url" inputmode="url" placeholder="https://">
-      </label>
-    </div>
+    <label class="field">
+      <span class="field-label">価格</span>
+      <span class="yen-input" style="display:block"><input class="input" name="price" inputmode="numeric" placeholder="0"></span>
+    </label>
     <label class="field">
       <span class="field-label">メモ</span>
       <textarea class="input" name="note" rows="1" placeholder="サイズ、色、理由など"></textarea>
@@ -424,6 +443,112 @@
   });
   $('#doneToggle').onclick = () => { showDone = !showDone; render(); };
 
+  // ---- URL import ----
+  // Shop pages don't allow cross-origin reads, so go through public CORS proxies (tried in order).
+  const PROXIES = [
+    (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+    (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+    (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
+  ];
+
+  const normalizeUrl = (v) => {
+    v = (v || '').trim();
+    if (!v) return '';
+    if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+    try { const u = new URL(v); return u.hostname.includes('.') ? u.href : ''; } catch { return ''; }
+  };
+
+  const decodeHtml = (buf, contentType) => {
+    const head = new TextDecoder('latin1').decode(buf.slice(0, 4096));
+    const m = /charset=["']?([\w-]+)/i.exec(contentType || '') || /<meta[^>]+charset=["']?([\w-]+)/i.exec(head);
+    const cs = (m ? m[1] : 'utf-8').toLowerCase();
+    try { return new TextDecoder(cs).decode(buf); } catch { return new TextDecoder().decode(buf); }
+  };
+
+  const fetchHtml = async (url) => {
+    for (const proxy of PROXIES) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try {
+        const r = await fetch(proxy(url), { signal: ctrl.signal });
+        if (!r.ok) continue;
+        const html = decodeHtml(await r.arrayBuffer(), r.headers.get('content-type'));
+        if (/<(html|head|meta|title)[\s>]/i.test(html)) return html;
+      } catch {} finally { clearTimeout(timer); }
+    }
+    return null;
+  };
+
+  const toYen = (v) => {
+    if (v == null || v === '') return null;
+    const s = String(v).replace(/[,，\s]/g, '').match(/\d+(\.\d+)?/);
+    if (!s) return null;
+    const n = Math.round(parseFloat(s[0]));
+    return n > 0 ? n : null;
+  };
+
+  const findProduct = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 6) return null;
+    if (Array.isArray(node)) { for (const n of node) { const p = findProduct(n, depth + 1); if (p) return p; } return null; }
+    const t = [].concat(node['@type'] || []);
+    if (t.some((x) => /^(Product|ProductGroup|IndividualProduct)$/.test(x))) return node;
+    return findProduct(node['@graph'], depth + 1) || findProduct(node.mainEntity, depth + 1) || findProduct(node.hasVariant, depth + 1);
+  };
+
+  const offerPrice = (offers) => {
+    for (const o of [].concat(offers || [])) {
+      if (!o || typeof o !== 'object') continue;
+      const cur = (o.priceCurrency || (o.priceSpecification && o.priceSpecification.priceCurrency) || '').toUpperCase();
+      if (cur && cur !== 'JPY') continue;
+      const p = toYen(o.price ?? o.lowPrice ?? (o.priceSpecification && [].concat(o.priceSpecification)[0].price));
+      if (p) return p;
+      const nested = offerPrice(o.offers);
+      if (nested) return nested;
+    }
+    return null;
+  };
+
+  const parseProduct = (html) => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const meta = (...keys) => {
+      for (const k of keys) {
+        const el = doc.querySelector(`meta[property="${k}"],meta[name="${k}"],meta[itemprop="${k}"]`);
+        if (el && el.content && el.content.trim()) return el.content.trim();
+      }
+      return '';
+    };
+
+    let product = null;
+    doc.querySelectorAll('script[type="application/ld+json"]').forEach((s) => {
+      if (product) return;
+      try { product = findProduct(JSON.parse(s.textContent)); } catch {}
+    });
+
+    // Name
+    let title = (product && typeof product.name === 'string' && product.name.trim())
+      || meta('og:title', 'twitter:title')
+      || (doc.title || '').trim();
+    const site = meta('og:site_name');
+    if (site && title !== site) {
+      const esc = site.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      title = title.replace(new RegExp(`\\s*[|｜\\-–—:：/]\\s*${esc}\\s*$`, 'i'), '')
+                   .replace(new RegExp(`^\\s*${esc}\\s*[|｜\\-–—:：/]\\s*`, 'i'), '');
+    }
+    title = title.replace(/\s+/g, ' ').trim();
+
+    // Price: JSON-LD offers → OGP/product meta → microdata
+    let price = product ? offerPrice(product.offers) : null;
+    if (!price) {
+      const cur = meta('product:price:currency', 'og:price:currency').toUpperCase();
+      if (!cur || cur === 'JPY') price = toYen(meta('product:price:amount', 'og:price:amount', 'product:sale_price:amount'));
+    }
+    if (!price) {
+      const el = doc.querySelector('[itemprop="price"]');
+      if (el) price = toYen(el.getAttribute('content') || el.textContent);
+    }
+    return { title, price };
+  };
+
   // Sheet
   const form = $('#form');
   const F = form.elements;
@@ -437,6 +562,36 @@
 
   const syncSave = () => { $('#saveBtn').disabled = !F.title.value.trim(); };
   F.title.addEventListener('input', syncSave);
+  let fetchSeq = 0, lastFetched = '';
+  const status = (text, cls = '') => { const el = $('#fetchStatus'); el.textContent = text; el.className = 'fetch-status ' + cls; };
+  const syncFetchBtn = () => { $('#fetchBtn').hidden = !normalizeUrl(F.url.value); };
+  const flash = (el) => { el.classList.remove('filled'); void el.offsetWidth; el.classList.add('filled'); };
+
+  const importFromUrl = async (force) => {
+    const url = normalizeUrl(F.url.value);
+    if (!url || (!force && url === lastFetched)) return;
+    lastFetched = url;
+    const seq = ++fetchSeq;
+    status('読み込み中…');
+    $('#fetchBtn').classList.add('spin');
+    let result = null;
+    try { const html = await fetchHtml(url); if (html) result = parseProduct(html); } catch {}
+    if (seq !== fetchSeq) return; // URL changed or sheet closed meanwhile
+    $('#fetchBtn').classList.remove('spin');
+    if (!result || (!result.title && !result.price)) { status('取り込めませんでした。手入力してください', 'ng'); return; }
+    const got = [];
+    if (result.title && (force || !F.title.value.trim())) { F.title.value = result.title; flash(F.title); syncSave(); }
+    if (result.title) got.push('商品名');
+    if (result.price && (force || !F.price.value)) { F.price.value = yen(result.price); flash(F.price); }
+    if (result.price) got.push('価格');
+    status(got.join('と') + 'を取り込みました' + (result.price ? '' : '（価格は見つかりませんでした）'), 'ok');
+  };
+
+  F.url.addEventListener('input', () => { syncFetchBtn(); if (!F.url.value.trim()) status(''); });
+  F.url.addEventListener('paste', () => setTimeout(() => importFromUrl(false), 0));
+  F.url.addEventListener('change', () => importFromUrl(false));
+  $('#fetchBtn').onclick = () => importFromUrl(true);
+
   F.price.addEventListener('input', () => {
     const digits = F.price.value.replace(/[^\d]/g, '');
     F.price.value = digits ? yen(Number(digits)) : '';
@@ -454,13 +609,16 @@
     F.url.value = it ? it.url : '';
     F.note.value = it ? it.note : '';
     $('#deleteBtn').hidden = !it;
+    fetchSeq++; lastFetched = it ? normalizeUrl(it.url) : ''; status(''); syncFetchBtn();
+    $('#fetchBtn').classList.remove('spin');
     syncSave();
     root.classList.add('open');
     root.setAttribute('aria-hidden', 'false');
     F.note.dispatchEvent(new Event('input'));
-    if (!it) setTimeout(() => F.title.focus(), 280);
+    if (!it) setTimeout(() => (formKind === 'want' ? F.url : F.title).focus(), 280);
   }
   const closeSheet = () => {
+    fetchSeq++;
     root.classList.remove('open');
     root.setAttribute('aria-hidden', 'true');
     document.activeElement && document.activeElement.blur();
@@ -478,8 +636,6 @@
     else items.push({ id: uid(), ...data, done: false, createdAt: Date.now() });
     save(); render(); closeSheet();
   };
-  F.url.addEventListener('invalid', (e) => e.preventDefault()); // allow bare domains; normalized on save
-  F.url.type = 'text';
 
   $('#deleteBtn').onclick = () => {
     if (!editing || !confirm('削除しますか？')) return;
