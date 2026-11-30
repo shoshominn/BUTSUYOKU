@@ -1,0 +1,9 @@
+{
+  "appId": "com.shoshominn.butsuyoku",
+  "appName": "BUTSUYOKU",
+  "webDir": "www",
+  "backgroundColor": "#f6f5f2",
+  "ios": {
+    "contentInset": "never"
+  }
+}

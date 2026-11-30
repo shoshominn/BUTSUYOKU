@@ -351,9 +351,24 @@
     } catch {}
     return seed();
   };
+  // In the iOS app (Capacitor), also save to native storage, which iOS doesn't clear the way it can clear WebView localStorage
+  const Cap = window.Capacitor;
+  const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+  const Prefs = isNative ? Cap.registerPlugin('Preferences') : null;
+  const NativeHttp = isNative ? Cap.registerPlugin('CapacitorHttp') : null;
+
   let items = load();
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch {} };
-  save();
+  const save = () => {
+    const json = JSON.stringify(items);
+    try { localStorage.setItem(KEY, json); } catch {}
+    if (Prefs) Prefs.set({ key: KEY, value: json }).catch(() => {});
+  };
+  if (Prefs) {
+    Prefs.get({ key: KEY }).then(({ value }) => {
+      if (value) { try { items = JSON.parse(value); render(); } catch {} }
+      else save();
+    }).catch(() => {});
+  } else save();
 
   let filter = 'all';
   let showDone = false;
@@ -473,6 +488,16 @@
   };
 
   const fetchHtml = async (url) => {
+    // The iOS app isn't bound by CORS, so it fetches the shop page directly without a proxy
+    if (NativeHttp) {
+      try {
+        const r = await NativeHttp.get({
+          url, responseType: 'text', connectTimeout: 10000, readTimeout: 10000,
+          headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', 'Accept-Language': 'ja-JP,ja;q=0.9' },
+        });
+        if (r && r.status < 400 && typeof r.data === 'string' && /<(html|head|meta|title)[\s>]/i.test(r.data)) return r.data;
+      } catch {}
+    }
     for (const proxy of PROXIES) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 9000);
@@ -655,7 +680,7 @@
 
   render();
 
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  if (!isNative && 'serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 })();
