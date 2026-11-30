@@ -10,7 +10,12 @@ A small app for keeping track of things you want to buy (ほしいもの) and th
 - Data is saved in your browser's localStorage
 - Supports dark mode and adding to your phone's home screen
 
-## Installing on iPhone
+## iOS app (TestFlight)
+
+The Capacitor-wrapped app is built on a GitHub Actions Mac runner and uploaded to TestFlight. See [docs/ios-setup.md](docs/ios-setup.md) for the one-time setup.
+In the app, URL import fetches pages directly without a proxy, and data is also saved to native storage.
+
+## Installing on iPhone (web version)
 
 1. Set this repository's **Settings → Pages → Source** to "GitHub Actions"
    (GitHub Pages on a private repository needs a paid plan; on the free plan, make the repository public)
