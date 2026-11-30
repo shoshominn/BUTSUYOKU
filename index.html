@@ -8,11 +8,13 @@
 <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111110" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="BUTSUYOKU">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600&display=swap" rel="stylesheet">
@@ -59,6 +61,11 @@
     -webkit-font-smoothing: antialiased;
     line-height: 1.5;
     min-height: 100dvh;
+    overscroll-behavior-y: none;
+  }
+  @media (display-mode: standalone) {
+    body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    input, textarea { -webkit-user-select: text; user-select: text; }
   }
   button, input, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; background: none; border: 0; padding: 0; }
@@ -219,7 +226,7 @@
   .input.big { font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
   textarea.input { resize: none; min-height: 44px; }
   .url-wrap { position: relative; }
-  .url-wrap .input { padding-right: 36px; font-size: 15px; }
+  .url-wrap .input { padding-right: 36px; }
   .fetch-btn {
     position: absolute; right: 0; top: 4px;
     width: 32px; height: 32px; border-radius: 50%;
@@ -647,6 +654,10 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
 
   render();
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
 })();
 </script>
 </body>
