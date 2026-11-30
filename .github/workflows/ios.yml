@@ -62,10 +62,26 @@ jobs:
       - name: Install the App Store Connect API key
         env:
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        # Repairs line breaks lost, or extra characters added, when the key was copy-pasted, back into proper PEM format
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
-          echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+          KEY_FILE="$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+          python3 - "$KEY_FILE" <<'PY'
+          import os, re, sys, base64
+          raw = os.environ["ASC_PRIVATE_KEY"]
+          body = re.sub(r"-----(BEGIN|END)[A-Z ]*-----", "", raw)
+          body = re.sub(r"[^A-Za-z0-9+/=]", "", body)
+          try:
+              der = base64.b64decode(body, validate=True)
+          except Exception as e:
+              sys.exit(f"::error::ASC_PRIVATE_KEY is not valid base64 ({e}). Paste the full contents of the .p8 file again")
+          print(f"key: header={'BEGIN' in raw}, lines={raw.count(chr(10)) + 1}, der_bytes={len(der)}")
+          if len(der) < 100:
+              sys.exit("::error::ASC_PRIVATE_KEY is too short. Paste the full contents of the .p8 file, from BEGIN to END")
+          lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+          open(sys.argv[1], "w").write("-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n")
+          PY
+          echo "KEY_PATH=$KEY_FILE" >> "$GITHUB_ENV"
 
       - name: Archive (unsigned; signing happens at export)
         run: |
