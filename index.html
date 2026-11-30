@@ -352,10 +352,20 @@
     return seed();
   };
   // In the iOS app (Capacitor), also save to native storage, which iOS doesn't clear the way it can clear WebView localStorage
+  // Talk to native plugins through the bridge that Capacitor's iOS runtime injects (window.Capacitor.nativePromise).
+  // registerPlugin comes from the npm package's JS and doesn't exist in the runtime, so don't use it.
   const Cap = window.Capacitor;
-  const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
-  const Prefs = isNative ? Cap.registerPlugin('Preferences') : null;
-  const NativeHttp = isNative ? Cap.registerPlugin('CapacitorHttp') : null;
+  const isNative = !!(Cap && typeof Cap.isNativePlatform === 'function' && Cap.isNativePlatform() && typeof Cap.nativePromise === 'function');
+  const callNative = (plugin, method, opts) => {
+    try { return Promise.resolve(Cap.nativePromise(plugin, method, opts)); } catch (e) { return Promise.reject(e); }
+  };
+  const Prefs = isNative ? {
+    get: (o) => callNative('Preferences', 'get', o),
+    set: (o) => callNative('Preferences', 'set', o),
+  } : null;
+  const NativeHttp = isNative ? {
+    get: (o) => callNative('CapacitorHttp', 'request', { ...o, method: 'GET' }),
+  } : null;
 
   let items = load();
   const save = () => {
