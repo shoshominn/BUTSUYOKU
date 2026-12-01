@@ -90,10 +90,34 @@
   .total-value .yen { font-size: 24px; margin-right: 2px; color: var(--muted); font-weight: 400; }
   .total-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
 
+  /* Toolbar: filter + sort */
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 28px 0 8px; }
+  .sort { position: relative; flex: none; }
+  .sort-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; color: var(--muted); padding: 8px 2px 8px 6px;
+  }
+  .sort-btn:hover { color: var(--text); }
+  .sort-btn svg { width: 14px; height: 14px; }
+  .sort-menu {
+    position: absolute; right: 0; top: calc(100% + 4px); z-index: 10;
+    min-width: 168px; padding: 6px;
+    background: var(--surface); border-radius: 14px; box-shadow: var(--shadow);
+    border: 1px solid var(--line);
+    transform-origin: top right; animation: pop .16s var(--ease);
+  }
+  @keyframes pop { from { opacity: 0; transform: scale(.96); } }
+  .sort-menu button {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: 9px; font-size: 14px; text-align: left;
+  }
+  .sort-menu button:hover { background: var(--bg); }
+  .sort-menu button svg { width: 14px; height: 14px; opacity: 0; }
+  .sort-menu button[aria-checked="true"] svg { opacity: 1; }
+
   /* Segmented */
   .seg {
     display: flex; gap: 4px;
-    margin: 28px 0 8px;
     padding: 4px;
     background: var(--line);
     border-radius: 999px;
@@ -151,9 +175,27 @@
     display: inline-flex; align-items: center; gap: 3px;
   }
   .link:hover { color: var(--text); }
+  a.link { padding: 6px 0; margin: -6px 0; }
   .link svg { width: 11px; height: 11px; flex: none; }
   .price { flex: none; font-size: 15px; font-weight: 500; letter-spacing: -.01em; }
   .item.done .price { color: var(--muted); }
+
+  /* Drag to reorder */
+  .handle {
+    flex: none; width: 28px; height: 40px; margin-right: -8px;
+    display: grid; place-items: center; color: var(--faint);
+    touch-action: none; cursor: grab;
+  }
+  .handle svg { width: 14px; height: 14px; }
+  .handle:active { cursor: grabbing; color: var(--muted); }
+  .reordering { -webkit-user-select: none; user-select: none; }
+  .reordering .item { transition: transform .2s var(--ease); }
+  .reordering .item.dragging {
+    transition: none; position: relative; z-index: 5;
+    background: var(--surface); border-radius: 12px;
+    box-shadow: var(--shadow); border-bottom-color: transparent;
+    margin: 0 -12px; padding-left: 12px; padding-right: 12px;
+  }
 
   .empty { padding: 56px 0; text-align: center; color: var(--muted); font-size: 14px; }
 
@@ -226,9 +268,9 @@
   .input.big { font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
   textarea.input { resize: none; min-height: 44px; }
   .url-wrap { position: relative; }
-  .url-wrap .input { padding-right: 36px; }
+  .url-wrap .input { padding-right: 72px; }
+  .url-actions { position: absolute; right: 0; top: 4px; display: flex; gap: 4px; }
   .fetch-btn {
-    position: absolute; right: 0; top: 4px;
     width: 32px; height: 32px; border-radius: 50%;
     display: grid; place-items: center; color: var(--muted);
   }
@@ -270,11 +312,20 @@
     <div class="total-sub" id="totalSub"></div>
   </section>
 
-  <nav class="seg" role="group" aria-label="絞り込み">
-    <button data-filter="all" aria-pressed="true">すべて</button>
-    <button data-filter="want" aria-pressed="false">ほしい</button>
-    <button data-filter="do" aria-pressed="false">やりたい</button>
-  </nav>
+  <div class="toolbar">
+    <nav class="seg" role="group" aria-label="絞り込み">
+      <button data-filter="all" aria-pressed="true">すべて</button>
+      <button data-filter="want" aria-pressed="false">ほしい</button>
+      <button data-filter="do" aria-pressed="false">やりたい</button>
+    </nav>
+    <div class="sort">
+      <button class="sort-btn" id="sortBtn" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5v9M1.8 9.3 4 11.5l2.2-2.2M10 11.5v-9M7.8 4.7 10 2.5l2.2 2.2"/></svg>
+        <span id="sortLabel"></span>
+      </button>
+      <div class="sort-menu" id="sortMenu" role="menu" hidden></div>
+    </div>
+  </div>
 
   <ul class="list" id="list"></ul>
   <div class="empty" id="empty" hidden>まだ何もありません</div>
@@ -303,9 +354,14 @@
       <label class="field-label" for="urlInput">URL</label>
       <div class="url-wrap">
         <input class="input" id="urlInput" name="url" inputmode="url" placeholder="貼り付けると商品名と価格を自動入力">
-        <button type="button" class="fetch-btn" id="fetchBtn" aria-label="URLから取り込む" title="URLから取り込む" hidden>
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>
-        </button>
+        <div class="url-actions">
+          <button type="button" class="fetch-btn" id="openBtn" aria-label="ページを開く" title="ページを開く" hidden>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h4v4M13 3 7 9M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></svg>
+          </button>
+          <button type="button" class="fetch-btn" id="fetchBtn" aria-label="URLから取り込む" title="URLから取り込む" hidden>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>
+          </button>
+        </div>
       </div>
       <div class="fetch-status" id="fetchStatus" aria-live="polite"></div>
     </div>
@@ -352,12 +408,40 @@
     return seed();
   };
   // In the iOS app (Capacitor), also save to native storage, which iOS doesn't clear the way it can clear WebView localStorage
+  // Talk to native plugins through the bridge that Capacitor's iOS runtime injects (window.Capacitor.nativePromise).
+  // registerPlugin comes from the npm package's JS and doesn't exist in the runtime, so don't use it.
   const Cap = window.Capacitor;
-  const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
-  const Prefs = isNative ? Cap.registerPlugin('Preferences') : null;
-  const NativeHttp = isNative ? Cap.registerPlugin('CapacitorHttp') : null;
+  const isNative = !!(Cap && typeof Cap.isNativePlatform === 'function' && Cap.isNativePlatform() && typeof Cap.nativePromise === 'function');
+  const callNative = (plugin, method, opts) => {
+    try { return Promise.resolve(Cap.nativePromise(plugin, method, opts)); } catch (e) { return Promise.reject(e); }
+  };
+  const Prefs = isNative ? {
+    get: (o) => callNative('Preferences', 'get', o),
+    set: (o) => callNative('Preferences', 'set', o),
+  } : null;
+  const NativeHttp = isNative ? {
+    get: (o) => callNative('CapacitorHttp', 'request', { ...o, method: 'GET' }),
+  } : null;
 
-  let items = load();
+  // Open a URL. The iOS app ignores target=_blank, so it uses the in-app browser (Safari View Controller).
+  // If that fails, navigate there; Capacitor hands external URLs to Safari.
+  const openUrl = (url) => {
+    if (!url) return;
+    if (isNative) {
+      callNative('Browser', 'open', { url, presentationStyle: 'popover' }).catch(() => { location.href = url; });
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  };
+
+  // Manual order (order: smaller = higher). Older data without it is numbered newest first.
+  const ensureOrder = (list) => {
+    if (list.every((it) => typeof it.order === 'number')) return list;
+    [...list].sort((a, b) => b.createdAt - a.createdAt).forEach((it, i) => { if (typeof it.order !== 'number') it.order = i; });
+    return list;
+  };
+
+  let items = ensureOrder(load());
   const save = () => {
     const json = JSON.stringify(items);
     try { localStorage.setItem(KEY, json); } catch {}
@@ -365,22 +449,31 @@
   };
   if (Prefs) {
     Prefs.get({ key: KEY }).then(({ value }) => {
-      if (value) { try { items = JSON.parse(value); render(); } catch {} }
+      if (value) { try { items = ensureOrder(JSON.parse(value)); render(); } catch {} }
       else save();
     }).catch(() => {});
   } else save();
 
   let filter = 'all';
+  const SORTS = {
+    manual: { label: '手動', cmp: (a, b) => a.order - b.order },
+    new:    { label: '新しい順', cmp: (a, b) => b.createdAt - a.createdAt },
+    high:   { label: '価格が高い順', cmp: (a, b) => (b.price ?? -1) - (a.price ?? -1) || a.order - b.order },
+    low:    { label: '価格が安い順', cmp: (a, b) => (a.price ?? Infinity) - (b.price ?? Infinity) || a.order - b.order },
+  };
+  let sortMode = 'manual';
+  try { const v = localStorage.getItem(KEY + '.sort'); if (SORTS[v]) sortMode = v; } catch {}
   let showDone = false;
   let editing = null; // item id or null
   let formKind = 'want';
 
   const ICON_CHECK = '<svg viewBox="0 0 12 12" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2 5 8.5l4.5-5"/></svg>';
+  const ICON_GRIP = '<svg viewBox="0 0 14 14" fill="currentColor"><circle cx="5" cy="3" r="1.2"/><circle cx="9" cy="3" r="1.2"/><circle cx="5" cy="7" r="1.2"/><circle cx="9" cy="7" r="1.2"/><circle cx="5" cy="11" r="1.2"/><circle cx="9" cy="11" r="1.2"/></svg>';
   const ICON_LINK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M4.5 2.5h5v5M9.5 2.5 3 9"/></svg>';
 
   const domain = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
-  const row = (it) => {
+  const row = (it, draggable = false) => {
     const li = document.createElement('li');
     li.className = 'item' + (it.done ? ' done' : '');
 
@@ -411,7 +504,7 @@
       a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
       a.innerHTML = ICON_LINK;
       a.append(d);
-      a.onclick = (e) => e.stopPropagation();
+      a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openUrl(it.url); };
       meta.append(a);
     } else if (it.note) {
       const n = document.createElement('span');
@@ -428,15 +521,83 @@
       p.textContent = '¥' + yen(it.price);
       li.append(p);
     }
+    if (draggable) {
+      const h = document.createElement('div');
+      h.className = 'handle';
+      h.setAttribute('aria-label', 'ドラッグして並び替え');
+      h.innerHTML = ICON_GRIP;
+      h.addEventListener('pointerdown', (e) => startDrag(e, li, it));
+      li.append(h);
+    }
+    li.dataset.id = it.id;
     return li;
   };
 
+  // ---- Drag to reorder (pointer events; works with touch and mouse)
+  let drag = null;
+  function startDrag(e, li, it) {
+    if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    const list = $('#list');
+    const rows = [...list.children];
+    const from = rows.indexOf(li);
+    const tops = rows.map((r) => r.getBoundingClientRect().top + scrollY);
+    const centers = rows.map((r, i) => tops[i] + r.offsetHeight / 2);
+    drag = { li, it, rows, from, to: from, centers, h: li.offsetHeight, startY: e.pageY, id: e.pointerId };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    list.classList.add('reordering');
+    li.classList.add('dragging');
+    const move = (ev) => {
+      if (ev.pointerId !== drag.id) return;
+      if (ev.clientY < 72) scrollBy(0, -10); else if (ev.clientY > innerHeight - 96) scrollBy(0, 10);
+      const dy = ev.clientY + scrollY - drag.startY;
+      li.style.transform = `translateY(${dy}px)`;
+      const c = drag.centers[from] + dy;
+      let to = 0;
+      drag.centers.forEach((cc, i) => { if (i !== from && cc < c) to++; });
+      drag.to = to;
+      drag.rows.forEach((r, i) => {
+        if (i === from) return;
+        let shift = 0;
+        if (from < to && i > from && i <= to) shift = -drag.h;
+        if (to < from && i >= to && i < from) shift = drag.h;
+        r.style.transform = shift ? `translateY(${shift}px)` : '';
+      });
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== drag.id) return;
+      const handle = ev.currentTarget;
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      const { rows: rs, from: f, to: t } = drag;
+      drag = null;
+      list.classList.remove('reordering');
+      if (ev.type === 'pointerup' && t !== f) {
+        // Reorder only the visible items, reusing their existing order values so hidden items (other filters) keep their places
+        const visible = rs.map((r) => items.find((x) => x.id === r.dataset.id));
+        const slots = visible.map((x) => x.order).sort((a, b) => a - b);
+        const [moved] = visible.splice(f, 1);
+        visible.splice(t, 0, moved);
+        visible.forEach((x, i) => { x.order = slots[i]; });
+        save();
+      }
+      render();
+    };
+    const handle = e.currentTarget;
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
+
   const render = () => {
     const match = (it) => filter === 'all' || it.kind === filter;
-    const open = items.filter((it) => !it.done && match(it)).sort((a, b) => b.createdAt - a.createdAt);
+    const open = items.filter((it) => !it.done && match(it)).sort(SORTS[sortMode].cmp);
     const done = items.filter((it) => it.done && match(it)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
 
-    $('#list').replaceChildren(...open.map(row));
+    const canDrag = sortMode === 'manual' && open.length > 1;
+    $('#list').replaceChildren(...open.map((it) => row(it, canDrag)));
+    $('#sortLabel').textContent = SORTS[sortMode].label;
     $('#empty').hidden = open.length > 0;
     $('#empty').textContent = done.length ? 'すべて叶えました' : 'まだ何もありません';
 
@@ -444,7 +605,7 @@
     $('#doneToggle').setAttribute('aria-expanded', String(showDone));
     $('#doneLabel').textContent = `叶えた ${done.length}`;
     $('#doneList').hidden = !showDone || done.length === 0;
-    $('#doneList').replaceChildren(...(showDone ? done.map(row) : []));
+    $('#doneList').replaceChildren(...(showDone ? done.map((it) => row(it)) : []));
 
     const sum = open.reduce((s, it) => s + (it.price || 0), 0);
     const unpriced = open.filter((it) => it.price == null).length;
@@ -456,6 +617,31 @@
   };
 
   // Filter
+  // Sort menu
+  const sortMenu = $('#sortMenu');
+  const ICON_TICK = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.3 5.8 10 11 4"/></svg>';
+  const closeSortMenu = () => { sortMenu.hidden = true; $('#sortBtn').setAttribute('aria-expanded', 'false'); };
+  $('#sortBtn').onclick = (e) => {
+    e.stopPropagation();
+    if (!sortMenu.hidden) return closeSortMenu();
+    sortMenu.replaceChildren(...Object.entries(SORTS).map(([k, v]) => {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', String(k === sortMode));
+      b.textContent = v.label;
+      b.insertAdjacentHTML('beforeend', ICON_TICK);
+      b.onclick = () => {
+        sortMode = k;
+        try { localStorage.setItem(KEY + '.sort', k); } catch {}
+        closeSortMenu(); render();
+      };
+      return b;
+    }));
+    sortMenu.hidden = false;
+    $('#sortBtn').setAttribute('aria-expanded', 'true');
+  };
+  document.addEventListener('click', (e) => { if (!sortMenu.hidden && !sortMenu.contains(e.target)) closeSortMenu(); });
+
   document.querySelectorAll('.seg button').forEach((b) => {
     b.onclick = () => {
       filter = b.dataset.filter;
@@ -596,7 +782,7 @@
   F.title.addEventListener('input', syncSave);
   let fetchSeq = 0, lastFetched = '';
   const status = (text, cls = '') => { const el = $('#fetchStatus'); el.textContent = text; el.className = 'fetch-status ' + cls; };
-  const syncFetchBtn = () => { $('#fetchBtn').hidden = !normalizeUrl(F.url.value); };
+  const syncFetchBtn = () => { const none = !normalizeUrl(F.url.value); $("#fetchBtn").hidden = none; $("#openBtn").hidden = none; };
   const flash = (el) => { el.classList.remove('filled'); void el.offsetWidth; el.classList.add('filled'); };
 
   const importFromUrl = async (force) => {
@@ -623,6 +809,7 @@
   F.url.addEventListener('paste', () => setTimeout(() => importFromUrl(false), 0));
   F.url.addEventListener('change', () => importFromUrl(false));
   $('#fetchBtn').onclick = () => importFromUrl(true);
+  $('#openBtn').onclick = () => openUrl(normalizeUrl(F.url.value));
 
   F.price.addEventListener('input', () => {
     const digits = F.price.value.replace(/[^\d]/g, '');
@@ -665,7 +852,7 @@
     if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
     const data = { kind: formKind, title, price: digits ? Number(digits) : null, url, note: F.note.value.trim() };
     if (editing) Object.assign(items.find((x) => x.id === editing), data);
-    else items.push({ id: uid(), ...data, done: false, createdAt: Date.now() });
+    else items.push({ id: uid(), ...data, done: false, createdAt: Date.now(), order: Math.min(0, ...items.map((x) => x.order)) - 1 });
     save(); render(); closeSheet();
   };
 
