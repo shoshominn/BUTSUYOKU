@@ -268,8 +268,19 @@
   .input.big { font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
   textarea.input { resize: none; min-height: 44px; }
   .url-wrap { position: relative; }
-  .url-wrap .input { padding-right: 72px; }
+  .url-wrap .input { padding-right: 104px; }
+  .url-wrap + .url-wrap .input { padding-top: 10px; }
+  .url-wrap + .url-wrap .url-actions { top: 6px; }
   .url-actions { position: absolute; right: 0; top: 4px; display: flex; gap: 4px; }
+  .fetch-btn.remove { color: var(--faint); }
+  .add-url {
+    display: inline-flex; align-items: center; gap: 6px;
+    margin-top: 8px; padding: 6px 0;
+    font-size: 13px; color: var(--muted);
+  }
+  .add-url:hover { color: var(--text); }
+  .add-url svg { width: 14px; height: 14px; }
+  .more-urls { flex: none; font-size: 11px; color: var(--muted); padding: 1px 6px; border-radius: 999px; background: var(--line); }
   .fetch-btn {
     width: 32px; height: 32px; border-radius: 50%;
     display: grid; place-items: center; color: var(--muted);
@@ -351,18 +362,12 @@
       <button type="button" data-kind="do" aria-pressed="false">やりたい</button>
     </div>
     <div class="field">
-      <label class="field-label" for="urlInput">URL</label>
-      <div class="url-wrap">
-        <input class="input" id="urlInput" name="url" inputmode="url" placeholder="貼り付けると商品名と価格を自動入力">
-        <div class="url-actions">
-          <button type="button" class="fetch-btn" id="openBtn" aria-label="ページを開く" title="ページを開く" hidden>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h4v4M13 3 7 9M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></svg>
-          </button>
-          <button type="button" class="fetch-btn" id="fetchBtn" aria-label="URLから取り込む" title="URLから取り込む" hidden>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>
-          </button>
-        </div>
-      </div>
+      <span class="field-label">URL</span>
+      <div id="urlList"></div>
+      <button type="button" class="add-url" id="addUrlBtn">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 2.5v9M2.5 7h9"/></svg>
+        URLを追加
+      </button>
       <div class="fetch-status" id="fetchStatus" aria-live="polite"></div>
     </div>
     <label class="field">
@@ -394,9 +399,9 @@
   const seed = () => {
     const t = Date.now();
     return [
-      { id: uid(), kind: 'want', title: '0105SSW fullcount', price: null, url: '', note: '', done: false, createdAt: t },
-      { id: uid(), kind: 'want', title: 'LEATHER FLAP HELMET BAG', price: null, url: '', note: '', done: false, createdAt: t - 1 },
-      { id: uid(), kind: 'do',   title: 'ジョールファット施術', price: null, url: '', note: '', done: false, createdAt: t - 2 },
+      { id: uid(), kind: 'want', title: '0105SSW fullcount', price: null, urls: [], note: '', done: false, createdAt: t },
+      { id: uid(), kind: 'want', title: 'LEATHER FLAP HELMET BAG', price: null, urls: [], note: '', done: false, createdAt: t - 1 },
+      { id: uid(), kind: 'do',   title: 'ジョールファット施術', price: null, urls: [], note: '', done: false, createdAt: t - 2 },
     ];
   };
 
@@ -435,13 +440,21 @@
   };
 
   // Manual order (order: smaller = higher). Older data without it is numbered newest first.
+  // Data migration: a single url → a urls array; also backfill the manual order
+  const migrate = (list) => {
+    list.forEach((it) => {
+      if (!Array.isArray(it.urls)) it.urls = it.url ? [it.url] : [];
+      delete it.url;
+    });
+    return ensureOrder(list);
+  };
   const ensureOrder = (list) => {
     if (list.every((it) => typeof it.order === 'number')) return list;
     [...list].sort((a, b) => b.createdAt - a.createdAt).forEach((it, i) => { if (typeof it.order !== 'number') it.order = i; });
     return list;
   };
 
-  let items = ensureOrder(load());
+  let items = migrate(load());
   const save = () => {
     const json = JSON.stringify(items);
     try { localStorage.setItem(KEY, json); } catch {}
@@ -449,7 +462,7 @@
   };
   if (Prefs) {
     Prefs.get({ key: KEY }).then(({ value }) => {
-      if (value) { try { items = ensureOrder(JSON.parse(value)); render(); } catch {} }
+      if (value) { try { items = migrate(JSON.parse(value)); render(); } catch {} }
       else save();
     }).catch(() => {});
   } else save();
@@ -497,15 +510,23 @@
     tag.className = 'tag ' + it.kind;
     tag.textContent = it.kind === 'want' ? 'ほしい' : 'やりたい';
     meta.append(tag);
-    const d = domain(it.url);
+    const first = (it.urls || [])[0];
+    const d = domain(first);
     if (d) {
       const a = document.createElement('a');
       a.className = 'link';
-      a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.href = first; a.target = '_blank'; a.rel = 'noopener noreferrer';
       a.innerHTML = ICON_LINK;
       a.append(d);
-      a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openUrl(it.url); };
+      a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openUrl(first); };
       meta.append(a);
+      if (it.urls.length > 1) {
+        const more = document.createElement('span');
+        more.className = 'more-urls';
+        more.textContent = '+' + (it.urls.length - 1);
+        more.title = `ほかに${it.urls.length - 1}件のURL`;
+        meta.append(more);
+      }
     } else if (it.note) {
       const n = document.createElement('span');
       n.className = 'link';
@@ -780,36 +801,88 @@
 
   const syncSave = () => { $('#saveBtn').disabled = !F.title.value.trim(); };
   F.title.addEventListener('input', syncSave);
-  let fetchSeq = 0, lastFetched = '';
+  let fetchSeq = 0;
+  const MAX_URLS = 10;
   const status = (text, cls = '') => { const el = $('#fetchStatus'); el.textContent = text; el.className = 'fetch-status ' + cls; };
-  const syncFetchBtn = () => { const none = !normalizeUrl(F.url.value); $("#fetchBtn").hidden = none; $("#openBtn").hidden = none; };
   const flash = (el) => { el.classList.remove('filled'); void el.offsetWidth; el.classList.add('filled'); };
+  const ICON_OPEN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h4v4M13 3 7 9M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></svg>';
+  const ICON_REFRESH = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>';
+  const ICON_X = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
+  const urlRows = () => [...$('#urlList').children];
 
-  const importFromUrl = async (force) => {
-    const url = normalizeUrl(F.url.value);
-    if (!url || (!force && url === lastFetched)) return;
-    lastFetched = url;
-    const seq = ++fetchSeq;
-    status('読み込み中…');
-    $('#fetchBtn').classList.add('spin');
-    let result = null;
-    try { const html = await fetchHtml(url); if (html) result = parseProduct(html); } catch {}
-    if (seq !== fetchSeq) return; // URL changed or sheet closed meanwhile
-    $('#fetchBtn').classList.remove('spin');
-    if (!result || (!result.title && !result.price)) { status('取り込めませんでした。手入力してください', 'ng'); return; }
-    const got = [];
-    if (result.title && (force || !F.title.value.trim())) { F.title.value = result.title; flash(F.title); syncSave(); }
-    if (result.title) got.push('商品名');
-    if (result.price && (force || !F.price.value)) { F.price.value = yen(result.price); flash(F.price); }
-    if (result.price) got.push('価格');
-    status(got.join('と') + 'を取り込みました' + (result.price ? '' : '（価格は見つかりませんでした）'), 'ok');
+  const iconBtn = (cls, icon, label) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'fetch-btn ' + cls; b.innerHTML = icon;
+    b.setAttribute('aria-label', label); b.title = label;
+    return b;
   };
 
-  F.url.addEventListener('input', () => { syncFetchBtn(); if (!F.url.value.trim()) status(''); });
-  F.url.addEventListener('paste', () => setTimeout(() => importFromUrl(false), 0));
-  F.url.addEventListener('change', () => importFromUrl(false));
-  $('#fetchBtn').onclick = () => importFromUrl(true);
-  $('#openBtn').onclick = () => openUrl(normalizeUrl(F.url.value));
+  // Fetch the name and price from one URL row. Only fills empty fields; with force (re-import button), overwrites.
+  const importFromUrl = async (rowEl, force) => {
+    const input = rowEl.querySelector('input');
+    const url = normalizeUrl(input.value);
+    if (!url || (!force && url === rowEl.dataset.fetched)) return;
+    rowEl.dataset.fetched = url;
+    const seq = ++fetchSeq;
+    const btn = rowEl.querySelector('.fetch');
+    status('読み込み中…');
+    btn.classList.add('spin');
+    let result = null;
+    try { const html = await fetchHtml(url); if (html) result = parseProduct(html); } catch {}
+    btn.classList.remove('spin');
+    if (seq !== fetchSeq) return; // started another import or closed the sheet meanwhile
+    if (!result || (!result.title && !result.price)) { status('取り込めませんでした。手入力してください', 'ng'); return; }
+    const filled = [];
+    if (result.title && (force || !F.title.value.trim())) { F.title.value = result.title; flash(F.title); syncSave(); filled.push('商品名'); }
+    if (result.price && (force || !F.price.value)) { F.price.value = yen(result.price); flash(F.price); filled.push('価格'); }
+    if (!filled.length) { status('入力済みなのでそのままにしました（↻で上書き）'); return; }
+    status(filled.join('と') + 'を取り込みました' + (result.price ? '' : '（価格は見つかりませんでした）'), 'ok');
+  };
+
+  const syncUrlRows = () => {
+    const rows = urlRows();
+    rows.forEach((r, i) => {
+      const ok = !!normalizeUrl(r.querySelector('input').value);
+      r.querySelector('.open').hidden = !ok;
+      r.querySelector('.fetch').hidden = !ok;
+      // Delete: always with 2+ rows; with 1 row, only when it has text (clears it)
+      r.querySelector('.remove').hidden = rows.length === 1 && !r.querySelector('input').value;
+      r.querySelector('input').placeholder = i === 0 ? '貼り付けると商品名と価格を自動入力' : '別のショップなど';
+    });
+    $('#addUrlBtn').hidden = rows.length >= MAX_URLS;
+  };
+
+  const addUrlRow = (value = '', focus = false) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'url-wrap';
+    const input = document.createElement('input');
+    input.className = 'input'; input.inputMode = 'url'; input.autocomplete = 'off';
+    input.autocapitalize = 'off'; input.spellcheck = false;
+    input.value = value;
+    if (value) wrap.dataset.fetched = normalizeUrl(value);
+    const actions = document.createElement('div');
+    actions.className = 'url-actions';
+    const open = iconBtn('open', ICON_OPEN, 'ページを開く');
+    const fetch = iconBtn('fetch', ICON_REFRESH, 'URLから取り込む');
+    const remove = iconBtn('remove', ICON_X, 'このURLを削除');
+    open.onclick = () => openUrl(normalizeUrl(input.value));
+    fetch.onclick = () => importFromUrl(wrap, true);
+    remove.onclick = () => {
+      if (urlRows().length === 1) { input.value = ''; delete wrap.dataset.fetched; status(''); }
+      else wrap.remove();
+      syncUrlRows();
+    };
+    input.addEventListener('input', () => { syncUrlRows(); if (!input.value.trim()) status(''); });
+    input.addEventListener('paste', () => setTimeout(() => importFromUrl(wrap, false), 0));
+    input.addEventListener('change', () => importFromUrl(wrap, false));
+    actions.append(open, fetch, remove);
+    wrap.append(input, actions);
+    $('#urlList').append(wrap);
+    syncUrlRows();
+    if (focus) input.focus();
+    return wrap;
+  };
+  $('#addUrlBtn').onclick = () => addUrlRow('', true);
 
   F.price.addEventListener('input', () => {
     const digits = F.price.value.replace(/[^\d]/g, '');
@@ -825,16 +898,17 @@
     setKind(it ? it.kind : (filter === 'do' ? 'do' : 'want'));
     F.title.value = it ? it.title : '';
     F.price.value = it && it.price != null ? yen(it.price) : '';
-    F.url.value = it ? it.url : '';
+    $('#urlList').replaceChildren();
+    const urls = it && it.urls.length ? it.urls : [''];
+    urls.forEach((u) => addUrlRow(u));
     F.note.value = it ? it.note : '';
     $('#deleteBtn').hidden = !it;
-    fetchSeq++; lastFetched = it ? normalizeUrl(it.url) : ''; status(''); syncFetchBtn();
-    $('#fetchBtn').classList.remove('spin');
+    fetchSeq++; status('');
     syncSave();
     root.classList.add('open');
     root.setAttribute('aria-hidden', 'false');
     F.note.dispatchEvent(new Event('input'));
-    if (!it) setTimeout(() => (formKind === 'want' ? F.url : F.title).focus(), 280);
+    if (!it) setTimeout(() => (formKind === 'want' ? urlRows()[0].querySelector('input') : F.title).focus(), 280);
   }
   const closeSheet = () => {
     fetchSeq++;
@@ -848,9 +922,8 @@
     const title = F.title.value.trim();
     if (!title) return;
     const digits = F.price.value.replace(/[^\d]/g, '');
-    let url = F.url.value.trim();
-    if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
-    const data = { kind: formKind, title, price: digits ? Number(digits) : null, url, note: F.note.value.trim() };
+    const urls = [...new Set(urlRows().map((r) => normalizeUrl(r.querySelector('input').value)).filter(Boolean))];
+    const data = { kind: formKind, title, price: digits ? Number(digits) : null, urls, note: F.note.value.trim() };
     if (editing) Object.assign(items.find((x) => x.id === editing), data);
     else items.push({ id: uid(), ...data, done: false, createdAt: Date.now(), order: Math.min(0, ...items.map((x) => x.order)) - 1 });
     save(); render(); closeSheet();
